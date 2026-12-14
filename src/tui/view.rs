@@ -1989,7 +1989,6 @@ fn draw_footer(
 fn draw_sidebar_row(
     buf: &mut Buffer,
     app: &mut DashboardApp,
-    entry_idx: usize,
     item: &ProjectListEntry,
     y: u16,
     project_w: u16,
@@ -2012,18 +2011,7 @@ fn draw_sidebar_row(
     );
     put_str(buf, y, 1, &bg_line, row_style, proj_inner);
 
-    // Numeric jump hint (0..=9)
     let mut name_x: u16 = 2;
-    if entry_idx <= 9 {
-        let idx_style = if active_sel {
-            row_style
-        } else {
-            style_for("muted", area.no_color).patch(row_style)
-        };
-        put_str(buf, y, name_x, &entry_idx.to_string(), idx_style, 1);
-    }
-    name_x += 2;
-
     let badge_segs = project_badge_segments(item);
     let badge_w = badge_segments_width(&badge_segs);
     let badge_x = project_w.saturating_sub(badge_w + 2);
@@ -2098,13 +2086,9 @@ fn draw_sidebar(
         .iter()
         .position(|e| e.key == app.selected_project_key)
         .unwrap_or(0);
-    let mut proj_rows: Vec<Option<(usize, ProjectListEntry)>> =
-        vec![Some((0, proj_entries[0].clone()))];
-    if proj_entries.len() > 1 {
-        proj_rows.push(None);
-        for (idx, e) in proj_entries.into_iter().enumerate().skip(1) {
-            proj_rows.push(Some((idx, e)));
-        }
+    let mut proj_rows: Vec<_> = proj_entries.into_iter().map(Some).collect();
+    if proj_rows.len() > 1 {
+        proj_rows.insert(1, None);
     }
     let sel_proj_row = if sel_proj_idx == 0 {
         0
@@ -2144,7 +2128,7 @@ fn draw_sidebar(
         .enumerate()
     {
         let y = body_y + 1 + saturating_u16(row_idx);
-        let Some((entry_idx, item)) = maybe_item else {
+        let Some(item) = maybe_item else {
             put_str(
                 buf,
                 y,
@@ -2155,7 +2139,7 @@ fn draw_sidebar(
             );
             continue;
         };
-        draw_sidebar_row(buf, app, *entry_idx, item, y, project_w, area);
+        draw_sidebar_row(buf, app, item, y, project_w, area);
     }
     draw_scrollbar(
         buf,

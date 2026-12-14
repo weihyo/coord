@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## [0.3.3] - 2026-12-14
+
+### Notable changes
+
+- Use `packslip:github.com/weihyo/coord` for mise and `weihyo/tap/coord` for Homebrew after the repository move.
+
+### Improvements
+
+- Hide project numbers in the dashboard sidebar to leave more room for names. The `0`–`9` shortcuts still work.
+
 ## [0.3.2] - 2026-12-05
 
 ### Bug fixes

@@ -487,8 +487,8 @@ fn three_column_layout_sidebar_toggle_and_stable_stacked_height() -> TestResult 
     assert_eq!(proj_y, sess_y);
     assert_eq!(sess_y, det_y);
     assert!(proj_x < sess_x && sess_x < det_x);
-    // Sidebar surfaces jump index, current marker, and residual worktree badge
-    assert!(uw_screen.contains("1 ● * alpha"));
+    // Project markers follow the selection gutter without a jump index.
+    assert!(uw_screen.contains("│ ● * alpha"));
     assert!(uw_screen.contains("w1"));
 
     // 2. Medium-wide (120 cols) stacks Sessions over Details with fixed height regardless of row count,
