@@ -431,9 +431,11 @@ pub(crate) const fn footer_hints(
 ) -> &'static str {
     match (lang, focus) {
         (Lang::En, PaneFocus::Projects) => {
-            "↑↓ project · Enter sessions · p search · b hide sidebar · ? help"
+            "↑↓ project · →/Enter sessions · p search · b hide sidebar · ? help"
         }
-        (Lang::Zh, PaneFocus::Projects) => "↑↓ 选项目 · Enter 进会话 · p 搜索 · b 隐藏栏 · ? 帮助",
+        (Lang::Zh, PaneFocus::Projects) => {
+            "↑↓ 选项目 · →/Enter 进会话 · p 搜索 · b 隐藏栏 · ? 帮助"
+        }
         (Lang::En, PaneFocus::Detail) if terminal_available => {
             "↑↓/PgUpDn scroll · o/g open · c copy · Tab pane"
         }
@@ -1096,6 +1098,8 @@ fn help_sections_en(global_mode: bool, motion: bool) -> (HelpSection, HelpSectio
     let mut left = vec![
         help_entry("j / k, ↑ / ↓", "Select / scroll detail"),
         help_entry("h / l", "Active / History view"),
+        help_entry("← / →", "Previous / next pane"),
+        help_entry("Enter / Esc", "Next / back or clear filter"),
         help_entry("Tab / S-Tab", "Cycle pane focus"),
     ];
     if global_mode {
@@ -1124,7 +1128,7 @@ fn help_sections_en(global_mode: bool, motion: bool) -> (HelpSection, HelpSectio
             'm',
         ),
         help_toggle_entry("L", "Language", "[English]", true, 'L'),
-        help_entry("q / Esc", "Quit / close overlay"),
+        help_entry("q", "Quit dashboard"),
     ];
     (
         HelpSection {
@@ -1146,7 +1150,9 @@ fn help_sections_zh(global_mode: bool, motion: bool) -> (HelpSection, HelpSectio
     let mut left = vec![
         help_entry("j / k, ↑ / ↓", "选择 / 滚动详情"),
         help_entry("h / l", "切换活跃 / 历史"),
-        help_entry("Tab / S-Tab", "切换焦点窗格"),
+        help_entry("← / →", "上一栏 / 下一栏"),
+        help_entry("Enter / Esc", "进入 / 返回或清除筛选"),
+        help_entry("Tab / S-Tab", "循环切换焦点"),
     ];
     if global_mode {
         left.push(help_entry("[ / ] / 0-9", "切换 / 跳转项目"));
@@ -1174,7 +1180,7 @@ fn help_sections_zh(global_mode: bool, motion: bool) -> (HelpSection, HelpSectio
             'm',
         ),
         help_toggle_entry("L", "界面语言", "[中文]", true, 'L'),
-        help_entry("q / Esc", "退出 / 关闭浮层"),
+        help_entry("q", "退出面板"),
     ];
     (
         HelpSection {

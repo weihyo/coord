@@ -173,6 +173,8 @@ pub(crate) enum JobPayload {
         residual_worktrees: Vec<ResidualWorktree>,
     },
     GlobalRefresh {
+        history_view: bool,
+        project: Option<String>,
         projects: Vec<ProjectSummary>,
         cache: BTreeMap<String, CachedProjectData>,
         warnings: Vec<String>,
@@ -1127,6 +1129,15 @@ const fn wrap_index(current: usize, delta: isize, len: usize) -> usize {
     }
 }
 
+#[derive(Debug)]
+struct SessionPosition {
+    id: String,
+    state_dir: Option<String>,
+    list_scroll: usize,
+    detail_offset: usize,
+    history_limit: usize,
+}
+
 /// Interactive state container for the multi-project terminal dashboard.
 #[derive(Debug)]
 #[expect(
@@ -1191,6 +1202,8 @@ pub struct DashboardApp {
     pub action_message: String,
     /// Currently focused dashboard pane.
     pub focus: PaneFocus,
+    // The All overview and each repository have separate active and history cursors.
+    positions: BTreeMap<(Option<String>, bool), SessionPosition>,
     pub(crate) selected_id: Option<String>,
     pub(crate) selected_state_dir: Option<String>,
     /// Vertical scroll offset of the session list viewport.
@@ -1318,7 +1331,12 @@ impl DashboardApp {
             ignored_corrupt: BTreeSet::new(),
             action_error: String::new(),
             action_message: String::new(),
-            focus: PaneFocus::List,
+            focus: if global_mode {
+                PaneFocus::Projects
+            } else {
+                PaneFocus::List
+            },
+            positions: BTreeMap::new(),
             selected_id: None,
             selected_state_dir: None,
             list_scroll: 0,
@@ -1460,25 +1478,72 @@ impl DashboardApp {
             .collect()
     }
 
+    fn switch_session_view(&mut self, project: Option<String>, history: bool) {
+        if let Some(id) = self.selected_id.take() {
+            self.positions.insert(
+                (self.selected_project_key.take(), self.history_view),
+                SessionPosition {
+                    id,
+                    state_dir: self.selected_state_dir.take(),
+                    list_scroll: self.list_scroll,
+                    detail_offset: self.detail_offset,
+                    history_limit: self.history_limit,
+                },
+            );
+        }
+        self.selected_project_key = project;
+        self.history_view = history;
+        self.list_scroll = 0;
+        self.detail_offset = 0;
+        self.history_limit = self
+            .positions
+            .get(&(self.selected_project_key.clone(), history))
+            .map_or(30, |pos| pos.history_limit);
+        self.loading_more_history = false;
+        self.apply_cached_view();
+        // A cached page can belong to the previous project. Wait for the
+        // requested history before consuming a saved cursor.
+        if !self.global_mode || !history || self.history_ready() {
+            self.restore_position();
+        }
+        self.next_refresh = Instant::now();
+    }
+
+    fn restore_position(&mut self) {
+        let key = (self.selected_project_key.clone(), self.history_view);
+        if let Some(pos) = self.positions.remove(&key) {
+            self.selected_id = Some(pos.id);
+            self.selected_state_dir = pos.state_dir;
+            self.list_scroll = pos.list_scroll;
+            self.detail_offset = pos.detail_offset;
+        }
+        let idx = self.index_in(&self.filtered_records());
+        self.select_usize(idx);
+    }
+
+    fn history_ready(&self) -> bool {
+        let limit = self.effective_history_limit();
+        let ready = |data: &CachedProjectData| {
+            data.history_loaded
+                && (data.history.len() >= data.history_total
+                    || (limit != 0 && data.history.len() >= limit))
+        };
+        self.selected_project_key.as_ref().map_or_else(
+            || self.project_cache.values().all(ready),
+            |key| self.project_cache.get(key).is_some_and(ready),
+        )
+    }
+
     pub(crate) fn select_project(&mut self, key: Option<String>) {
         if !self.global_mode || key == self.selected_project_key {
             return;
         }
-        self.selected_project_key = key;
-        self.selected_id = None;
-        self.selected_state_dir = None;
-        self.list_scroll = 0;
-        self.detail_offset = 0;
-        self.history_limit = 30;
-        self.loading_more_history = false;
+        self.switch_session_view(key, self.history_view);
         self.corrupt_selected = 0;
         self.corrupt_scroll = 0;
         self.worktrees_selected = 0;
         self.worktrees_scroll = 0;
         self.worktrees_confirm = None;
-        self.apply_cached_view();
-        self.select(0);
-        self.next_refresh = Instant::now();
     }
 
     pub(crate) fn step_project(&mut self, delta: isize) {
@@ -1630,6 +1695,11 @@ impl DashboardApp {
     }
 
     fn select_usize(&mut self, index: usize) {
+        // Explicit navigation takes priority over a pending history restore.
+        if !self.positions.is_empty() {
+            self.positions
+                .remove(&(self.selected_project_key.clone(), self.history_view));
+        }
         let records = self.filtered_records();
         let (identifier, state_dir) = if records.is_empty() {
             (None, None)
@@ -1754,6 +1824,8 @@ impl DashboardApp {
             }
             summaries.sort_by_key(project_sort_key);
             Ok(JobPayload::GlobalRefresh {
+                history_view: need_history,
+                project: selected_key,
                 projects: summaries,
                 cache,
                 warnings,
@@ -1905,6 +1977,7 @@ impl DashboardApp {
                 projects,
                 cache,
                 warnings,
+                ..
             } => {
                 let mut prev = self.sessions.clone();
                 prev.extend(self.history_records.iter().cloned());
@@ -2003,6 +2076,20 @@ impl DashboardApp {
         let kind = pending.kind;
         self.pending = None;
 
+        // Switching projects during a history load must not replace the new
+        // preview with a snapshot that only loaded the previous project.
+        if self.history_view
+            && let Ok(JobPayload::GlobalRefresh {
+                history_view,
+                project,
+                ..
+            }) = &outcome
+            && (!history_view || *project != self.selected_project_key)
+        {
+            self.next_refresh = now;
+            return true;
+        }
+
         match outcome {
             Err(err) => {
                 if kind == JobKind::Refresh {
@@ -2054,8 +2141,7 @@ impl DashboardApp {
         }
         self.loaded = true;
         self.updated = Local::now().format("%H:%M:%S").to_string();
-        let idx = self.index_in(&self.filtered_records());
-        self.select_usize(idx);
+        self.restore_position();
     }
 
     pub(crate) fn animation_tick(&self) -> (Option<usize>, Option<usize>) {
@@ -2139,15 +2225,18 @@ impl DashboardApp {
         }
     }
 
-    fn cycle_focus(&mut self, reverse: bool) {
+    fn move_focus(&mut self, step: isize, wrap: bool) {
         let order: &[PaneFocus] = if self.global_mode && self.last_sidebar_visible {
             &[PaneFocus::Projects, PaneFocus::List, PaneFocus::Detail]
         } else {
             &[PaneFocus::List, PaneFocus::Detail]
         };
         let pos = order.iter().position(|&f| f == self.focus).unwrap_or(0);
-        let step = if reverse { -1 } else { 1 };
-        let next = wrap_index(pos, step, order.len());
+        let next = if wrap {
+            wrap_index(pos, step, order.len())
+        } else {
+            step_index(pos, step, order.len())
+        };
         self.focus = order[next];
     }
 
@@ -2177,8 +2266,9 @@ impl DashboardApp {
     fn dispatch_mouse_action(&mut self, action: MouseAction, click: bool, scroll: isize) -> bool {
         match action {
             MouseAction::FocusPane(pane) => {
-                self.focus = pane;
-                if scroll != 0 {
+                if click {
+                    self.focus = pane;
+                } else {
                     match pane {
                         PaneFocus::Detail => {
                             self.detail_offset =
@@ -2190,8 +2280,8 @@ impl DashboardApp {
                 }
             }
             MouseAction::SelectSession(idx) => {
-                self.focus = PaneFocus::List;
                 if click {
+                    self.focus = PaneFocus::List;
                     self.select_usize(idx);
                 } else {
                     self.scroll_list(scroll);
@@ -2200,9 +2290,12 @@ impl DashboardApp {
             MouseAction::SelectProject(key) => {
                 if click {
                     self.select_project(key);
-                    self.focus = PaneFocus::List;
+                    self.focus = if self.last_sidebar_visible {
+                        PaneFocus::Projects
+                    } else {
+                        PaneFocus::List
+                    };
                 } else {
-                    self.focus = PaneFocus::Projects;
                     self.step_project(scroll);
                 }
             }
@@ -2739,24 +2832,15 @@ impl DashboardApp {
 
     fn handle_navigation_and_history_key(&mut self, code: KeyCode) {
         match code {
-            KeyCode::Tab => self.cycle_focus(false),
-            KeyCode::BackTab => self.cycle_focus(true),
-            KeyCode::Enter if self.focus == PaneFocus::Projects => {
-                self.focus = PaneFocus::List;
-            }
+            KeyCode::Tab => self.move_focus(1, true),
+            KeyCode::BackTab => self.move_focus(-1, true),
+            KeyCode::Right | KeyCode::Enter => self.move_focus(1, false),
+            KeyCode::Left => self.move_focus(-1, false),
             KeyCode::Char(ch @ ('h' | 'l')) => {
                 let want_history = ch == 'l';
                 if want_history != self.history_view {
-                    self.history_view = want_history;
-                    self.selected_id = None;
-                    self.selected_state_dir = None;
-                    self.list_scroll = 0;
-                    self.detail_offset = 0;
-                    if self.global_mode && self.selected_project_key.is_none() && want_history {
-                        self.next_refresh = Instant::now();
-                    }
+                    self.switch_session_view(self.selected_project_key.clone(), want_history);
                     self.ensure_filtered_history();
-                    self.select(0);
                 }
             }
             KeyCode::Down | KeyCode::Char('j') => match self.focus {
@@ -2813,12 +2897,12 @@ impl DashboardApp {
 
     fn handle_main_key(&mut self, code: KeyCode) -> bool {
         match code {
-            KeyCode::Char('q') | KeyCode::Esc => {
-                if code == KeyCode::Esc && !self.filter_text.is_empty() {
-                    self.filter_text.clear();
-                    self.select(0);
-                    return true;
-                }
+            KeyCode::Esc if !self.filter_text.is_empty() => {
+                self.filter_text.clear();
+                self.select(0);
+            }
+            KeyCode::Esc => self.move_focus(-1, false),
+            KeyCode::Char('q') => {
                 if let Some(ref p) = self.pending
                     && matches!(
                         p.kind,

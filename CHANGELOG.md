@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## [0.3.4] - 2026-12-14
+
+### Improvements
+
+- Start in the Projects sidebar when visible and keep focus there while previewing projects. Use → or Enter to advance, ← or Esc to go back, and `q` to quit. Scrolling no longer moves keyboard focus.
+- Remember the selected session and scroll position for each project and the All overview, separately for Active and History.
+
 ## [0.3.3] - 2026-12-14
 
 ### Notable changes

@@ -1999,8 +1999,6 @@ fn draw_sidebar_row(
     let active_sel = is_sel && app.focus == PaneFocus::Projects;
     let row_style = if active_sel {
         style_for("selected", area.no_color)
-    } else if is_sel {
-        Style::default().add_modifier(Modifier::BOLD)
     } else {
         Style::default()
     };
@@ -2414,8 +2412,6 @@ fn draw_session_record_row(
     let active_sel = is_sel && app.focus == PaneFocus::List;
     let mut sel_style = if active_sel {
         style_for("selected", area.no_color)
-    } else if is_sel || highlight {
-        Style::default().add_modifier(Modifier::BOLD)
     } else {
         Style::default()
     };

@@ -150,6 +150,54 @@ fn sample_app() -> DashboardApp {
 }
 
 #[test]
+fn project_preview_keeps_keyboard_focus_until_enter() -> TestResult {
+    let mut app = sample_app();
+    let mut term = Terminal::new(TestBackend::new(120, 32))?;
+    term.draw(|f| view::draw(f, &mut app))?;
+    assert_eq!(app.focus, PaneFocus::Projects);
+    let project = app
+        .mouse_regions
+        .iter()
+        .find(|r| matches!(r.action, MouseAction::SelectProject(Some(_))))
+        .ok_or("project row")?;
+    let click = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: project.x,
+        row: project.y,
+        modifiers: KeyModifiers::NONE,
+    };
+    assert!(app.handle_mouse(click));
+    assert_eq!(app.focus, PaneFocus::Projects);
+    term.draw(|f| view::draw(f, &mut app))?;
+    assert!(buffer_text(&term).contains("Sessions · alpha"));
+    assert!(app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)));
+    term.draw(|f| view::draw(f, &mut app))?;
+    assert!(buffer_text(&term).contains("Sessions · All"));
+
+    for (key, focus) in [
+        (KeyCode::Left, PaneFocus::Projects),
+        (KeyCode::Enter, PaneFocus::List),
+        (KeyCode::Right, PaneFocus::Detail),
+        (KeyCode::Enter, PaneFocus::Detail),
+        (KeyCode::Esc, PaneFocus::List),
+    ] {
+        assert!(app.handle_key(KeyEvent::new(key, KeyModifiers::NONE)));
+        assert_eq!(app.focus, focus);
+    }
+    assert!(app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        ..click
+    }));
+    term.draw(|f| view::draw(f, &mut app))?;
+    assert_eq!(app.focus, PaneFocus::List);
+    assert!(buffer_text(&term).contains("Sessions · alpha"));
+    assert!(app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+    assert_eq!(app.focus, PaneFocus::Projects);
+    assert!(!app.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)));
+    Ok(())
+}
+
+#[test]
 fn renders_wide_sidebar_narrow_strip_and_interactive_modals() -> TestResult {
     let mut app = sample_app();
 
@@ -169,6 +217,9 @@ fn renders_wide_sidebar_narrow_strip_and_interactive_modals() -> TestResult {
     let narrow_screen = buffer_text(&narrow_term);
     assert!(narrow_screen.contains("Projects:"));
     assert!(narrow_screen.contains("p Switch"));
+    assert_eq!(app.focus, PaneFocus::List);
+    assert!(app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)));
+    assert_eq!(app.focus, PaneFocus::List);
 
     // 3. Too-small window guard
     let mut tiny_term = Terminal::new(TestBackend::new(30, 8))?;
@@ -488,7 +539,7 @@ fn three_column_layout_sidebar_toggle_and_stable_stacked_height() -> TestResult 
     assert_eq!(sess_y, det_y);
     assert!(proj_x < sess_x && sess_x < det_x);
     // Project markers follow the selection gutter without a jump index.
-    assert!(uw_screen.contains("│ ● * alpha"));
+    assert!(uw_screen.contains("║ ● * alpha"));
     assert!(uw_screen.contains("w1"));
 
     // 2. Medium-wide (120 cols) stacks Sessions over Details with fixed height regardless of row count,
@@ -712,6 +763,8 @@ fn aligned_session_columns_stateful_scroll_rich_details_and_unified_modals() -> 
     assert!(hist_screen.contains("unused (ungranted)"));
     assert!(app.handle_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE)));
 
+    assert!(app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    assert_eq!(app.focus, PaneFocus::List);
     // 3. Stateful scroll preserves offset when stepping up within the visible viewport
     for _ in 0..10 {
         app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE));
@@ -725,6 +778,22 @@ fn aligned_session_columns_stateful_scroll_rich_details_and_unified_modals() -> 
         app.list_scroll, scroll_after_down,
         "Moving up by 1 within the viewport should not immediately scroll the list"
     );
+
+    let selected_task = |term: &Terminal<TestBackend>| {
+        buffer_text(term)
+            .lines()
+            .find(|line| line.contains("║›") && line.contains("Background worker"))
+            .and_then(|line| line.split_once("Background worker "))
+            .and_then(|(_, tail)| tail.split_whitespace().next())
+            .map(str::to_owned)
+    };
+    let before_switch = selected_task(&term).ok_or("selected worker")?;
+    for key in [KeyCode::Left, KeyCode::Down, KeyCode::Up, KeyCode::Right] {
+        assert!(app.handle_key(KeyEvent::new(key, KeyModifiers::NONE)));
+        term.draw(|f| view::draw(f, &mut app))?;
+    }
+    assert_eq!(app.list_scroll, scroll_after_down);
+    assert_eq!(selected_task(&term), Some(before_switch));
 
     assert_modals_and_narrow_overflow(&mut app, &mut term)
 }
