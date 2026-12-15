@@ -4,7 +4,7 @@ Cross-platform advisory coordination ledger, managed Git worktree integrator, an
 
 ## Entry Points
 
-- Toolchain & dependencies: Rust `>= 1.100` (pinned to `1.100.0` via `rust-toolchain.toml`), Git `>= 2.38`. Dependencies are pinned in `Cargo.lock`.
+- Toolchain & dependencies: Rust `>= 1.100` (pinned via `rust-toolchain.toml`), Git `>= 2.38`. Dependencies are pinned in `Cargo.lock`.
 - Source & tests: implementation in `src/`, embedded agent skill in `skills/coord/`, integration and TUI snapshot tests in `tests/`.
 - Local verification: read-only checks via `make check`, formatting via `make fmt`, test suite via `make test`.
 - Documentation: user overview in `README.md`, agent coordination protocol in `skills/coord/SKILL.md` and `skills/coord/references/`.

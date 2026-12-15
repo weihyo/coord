@@ -94,7 +94,7 @@ missing_lints_inheritance = "deny"
 unknown_lints = "deny"
 
 [lints.clippy]
-all = { level = "deny", priority = -1 }
+default = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 nursery = { level = "deny", priority = -1 }
 
@@ -104,6 +104,7 @@ multiple_crate_versions = "allow"
 
 # Restriction lints
 allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
 dbg_macro = "deny"
 todo = "deny"
 panic = "deny"
