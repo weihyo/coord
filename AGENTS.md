@@ -15,8 +15,15 @@ Cross-platform advisory coordination ledger, managed Git worktree integrator, an
 - Keep `skills/coord/` in sync with CLI flags, JSON output contracts, and error codes; the directory is embedded into the `coord` binary at compile time and shipped in release archives.
 - Keep checks and formatting separate. Review diffs after running `make fmt`; never auto-stage files.
 - Update `Cargo.toml` and `Cargo.lock` together when changing dependencies; keep all dependencies pure Rust so cross-platform builds do not require system C libraries.
-- Run `make check` and `make test` before delivery, and report verified behavior alongside any environment limits.
-- Follow [contribution-flow](.agents/skills/contribution-flow/SKILL.md) for branches, changelog updates, commits, PRs, pre-merge squash-rebase, and merge authorization.
+- Run `make check`, `make test` and `hk check --all` before committing or delivering changes, and report verified behavior alongside any environment limits.
+
+## Contributions
+
+For any change intended for commit, read [contribution-flow](.agents/skills/contribution-flow/SKILL.md) before starting. Keep the [pinned copy](.agents/contribution-flow.lock.json) unchanged between upgrades. Put project rules here.
+
+- Target `main` by default. Write commits and PRs in English. Issues are optional. When one applies, reuse it and include `Closes #<issue>` in the commit and [PR template](.github/PULL_REQUEST_TEMPLATE.md).
+- Compare CLI commands, flags, JSON schemas, exit codes, ledger and registry compatibility, migrations, worktree integration, TUI interactions and embedded `skills/coord/` contracts with the latest release for [the changelog](CHANGELOG.md).
+- Before merge, require all three [CI](.github/workflows/ci.yml) jobs on the latest PR head: `ci / Rust (ubuntu-24.04)`, `ci / Rust (macos-15)` and `ci / Rust (windows-2025)`.
 
 ## Project Boundaries
 
